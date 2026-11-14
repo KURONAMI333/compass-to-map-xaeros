@@ -1,5 +1,7 @@
 Auto-registers the structures and biomes you find with Explorer's Compass and Nature's Compass as permanent Xaero's Minimap waypoints — no prompt, no edit screen, the waypoint just appears.
 
+**Also available for [JourneyMap](https://www.curseforge.com/minecraft/mc-mods/compass-to-map) and [FTB Chunks](https://www.curseforge.com/minecraft/mc-mods/compass-to-map-ftb).**
+
 Find a structure or biome with Explorer's Compass / Nature's Compass and you normally have to add the coordinates to Xaero's by hand. This addon does it silently, the instant you find it.
 
 **Features**
