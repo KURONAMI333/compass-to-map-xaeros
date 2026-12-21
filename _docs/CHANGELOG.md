@@ -3,6 +3,13 @@
 All notable changes to Compass to Map: Xaero's edition will be documented in this file.
 Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) — [Semver](https://semver.org/)
 
+## v0.2.0 - 2026-12-22
+
+### Added
+- Support [Structure Compass](https://www.curseforge.com/minecraft/mc-mods/structure-compass) on NeoForge 1.21.1 (4.2.1+) and Forge 1.20.1 (2.3.0+).
+- Add `feature.enableStructureCompass` config toggle (enabled by default).
+- Resolve surface Y and guard against stale or cross-dimension compass readings.
+
 ## v0.1.3 - 2026-11-10
 
 - Use the same release filename format for both map editions: `compass-to-map-<journeymap|xaero>-<modversion>+<loader>-<minecraft>.jar`.
