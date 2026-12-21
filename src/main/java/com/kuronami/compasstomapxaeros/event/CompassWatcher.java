@@ -96,14 +96,7 @@ public final class CompassWatcher {
 
         // ── Structure Compass (構造物、optional) ──
         if (!scApiBroken && Config.ENABLE_STRUCTURE_COMPASS.get() && ModList.get().isLoaded("structurecompass")) {
-            try {
-                SCInner.tickCheck(player, serverLevel, state, priming);
-            } catch (LinkageError | RuntimeException t) {
-                scApiBroken = true;
-                CompassToMapXaeros.LOGGER.warn(
-                        "Structure Compass API mismatch or class missing. Structure Compass detection disabled until restart.",
-                        t);
-            }
+            scanStructureCompass(player, serverLevel, state, priming);
         }
     }
 
@@ -216,62 +209,86 @@ public final class CompassWatcher {
     }
 
     // ─────────────────────────────────────────────────────────────
-    // Structure Compass (構造物検出) - Inner class で isolation
+    // Structure Compass (構造物検出) - API 読み出しのみ Inner class で isolation
     // ─────────────────────────────────────────────────────────────
 
+    private record ScReading(String structureId, int x, int z,
+                             net.minecraft.resources.ResourceKey<net.minecraft.world.level.Level> dimension) {}
+
+    private static void scanStructureCompass(ServerPlayer player, ServerLevel serverLevel,
+                                             PlayerState state, boolean priming) {
+        Inventory inv = player.getInventory();
+        for (int i = 0; i < inv.items.size(); i++) {
+            checkStructureCompassStack(inv.items.get(i), player, serverLevel, state, priming);
+            if (scApiBroken) return;
+        }
+        checkStructureCompassStack(inv.offhand.get(0), player, serverLevel, state, priming);
+    }
+
+    private static void checkStructureCompassStack(ItemStack stack, ServerPlayer player, ServerLevel serverLevel,
+                                                   PlayerState state, boolean priming) {
+        if (stack.isEmpty()) return;
+        ScReading reading;
+        try {
+            reading = SCInner.readFound(stack);
+        } catch (LinkageError | RuntimeException t) {
+            scApiBroken = true;
+            CompassToMapXaeros.LOGGER.warn(
+                    "Structure Compass API mismatch or class missing. Structure Compass detection disabled until restart.",
+                    t);
+            return;
+        }
+        if (reading == null) return;
+
+        String dimId = reading.dimension().location().toString();
+        boolean onCooldown = player.getCooldowns().isOnCooldown(stack.getItem());
+        if (!priming && !onCooldown) {
+            CompassToMapXaeros.LOGGER.debug(
+                    "Ignoring Structure Compass info for {} at ({}, {}) in {} for {} (not on locate cooldown)",
+                    player.getName().getString(), reading.x(), reading.z(), dimId, reading.structureId());
+            return;
+        }
+        boolean dimMatches = reading.dimension().equals(serverLevel.dimension());
+        if (!state.shouldRegisterStructureCompass(
+                dimId, reading.structureId(), reading.x(), reading.z(), priming, onCooldown, dimMatches)) {
+            return;
+        }
+
+        // SC の保存座標は getLocatePos 由来で Y=0 固定。現在次元のレベルで安全な Y を推定する。
+        int y = estimateY(serverLevel, reading.x(), reading.z(), reading.structureId(), /*isBiome=*/false);
+        BlockPos resolvedPos = new BlockPos(reading.x(), y, reading.z());
+
+        String prettyName = CompassNames.prettify(reading.structureId());
+        ServerDispatch.send(player, prettyName, resolvedPos, /*isBiome=*/false);
+
+        if (Config.NOTIFY_ON_FOUND.get()) {
+            sendChatNotification(player, "message.compasstomapxaeros.structure_found",
+                    prettyName, resolvedPos.getX(), resolvedPos.getY(), resolvedPos.getZ());
+        }
+
+        CompassToMapXaeros.LOGGER.info("Structure Compass found by {}: {} @ ({}, ~{}, {}) [{}]",
+                player.getName().getString(), reading.structureId(),
+                resolvedPos.getX(), resolvedPos.getY(), resolvedPos.getZ(), dimId);
+    }
+
     /**
-     * Structure Compass API への参照を Inner class に閉じ込める。
-     * Xaero 側は現在次元へウェイポイントを登録するため、SC の保存次元が現在次元と一致する時だけ登録する。
+     * Structure Compass API への参照だけを Inner class に閉じ込める。
      */
     private static final class SCInner {
 
-        static void tickCheck(ServerPlayer player, ServerLevel serverLevel,
-                              PlayerState state, boolean priming) {
-            Inventory inv = player.getInventory();
-            for (int i = 0; i < inv.items.size(); i++) {
-                ItemStack stack = inv.items.get(i);
-                if (isFound(stack)) processFound(stack, player, serverLevel, state, priming);
-            }
-            ItemStack off = inv.offhand.get(0);
-            if (isFound(off)) processFound(off, player, serverLevel, state, priming);
-        }
+        static ScReading readFound(ItemStack stack) {
+            if (!(stack.getItem() instanceof com.mrbysco.structurecompass.items.StructureCompassItem)) return null;
+            if (!stack.has(com.mrbysco.structurecompass.registry.StructureComponents.STRUCTURE_INFO)) return null;
 
-        private static void processFound(ItemStack found, ServerPlayer player, ServerLevel serverLevel,
-                                         PlayerState state, boolean priming) {
             com.mrbysco.structurecompass.component.StructureInfo info =
-                    found.get(com.mrbysco.structurecompass.registry.StructureComponents.STRUCTURE_INFO);
+                    stack.get(com.mrbysco.structurecompass.registry.StructureComponents.STRUCTURE_INFO);
             net.minecraft.resources.ResourceLocation targetId =
-                    found.get(com.mrbysco.structurecompass.registry.StructureComponents.STRUCTURE);
-            if (info == null || targetId == null || info.pos() == null || info.dimension() == null) return;
+                    stack.get(com.mrbysco.structurecompass.registry.StructureComponents.STRUCTURE);
+            if (info == null || targetId == null || info.pos() == null || info.dimension() == null) return null;
 
-            // 現在次元と異なる保存結果は別次元へ誤爆登録しない
-            if (!info.dimension().equals(serverLevel.dimension())) return;
-
-            String dimId = info.dimension().location().toString();
             String structureId = targetId.toString();
-            BlockPos pos = info.pos();
-            String posDimKey = dimId + "|" + pos.getX() + "|" + pos.getY() + "|" + pos.getZ();
-            if (!state.acceptStructureCompass(posDimKey, structureId)) return;
-
-            String key = DedupeKeys.structureCompass(dimId, structureId, pos.getX(), pos.getZ());
-            if (!state.shouldRegister(key, pos.getX(), pos.getZ(), priming)) return;
-
-            String prettyName = CompassNames.prettify(structureId);
-            ServerDispatch.send(player, prettyName, pos, /*isBiome=*/false);
-
-            if (Config.NOTIFY_ON_FOUND.get()) {
-                sendChatNotification(player, "message.compasstomapxaeros.structure_found",
-                        prettyName, pos.getX(), pos.getY(), pos.getZ());
-            }
-
-            CompassToMapXaeros.LOGGER.info("Structure Compass found by {}: {} @ ({}, {}, {}) [{}]",
-                    player.getName().getString(), structureId, pos.getX(), pos.getY(), pos.getZ(), dimId);
-        }
-
-        private static boolean isFound(ItemStack stack) {
-            if (stack.isEmpty()) return false;
-            if (!(stack.getItem() instanceof com.mrbysco.structurecompass.items.StructureCompassItem)) return false;
-            return stack.has(com.mrbysco.structurecompass.registry.StructureComponents.STRUCTURE_INFO);
+            if (structureId.isEmpty()) return null;
+            return new ScReading(structureId, info.pos().getX(), info.pos().getZ(), info.dimension());
         }
     }
 
@@ -286,17 +303,7 @@ public final class CompassWatcher {
     private static int estimateY(ServerLevel level, int x, int z, String resourceId, boolean isBiome) {
         int y = level.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, x, z);
         if (y <= level.getMinBuildHeight() + 1) {
-            String dim = level.dimension().location().toString();
-            if ("minecraft:the_end".equals(dim)) return 64;
-            if ("minecraft:the_nether".equals(dim)) return 96;
-            if (isBiome) return 96;
-            String lower = resourceId.toLowerCase();
-            if (lower.contains("mineshaft") || lower.contains("dungeon")
-                    || lower.contains("stronghold") || lower.contains("ancient_city")
-                    || lower.contains("trial_chambers")) return 40;
-            if (lower.contains("ocean_monument") || lower.contains("shipwreck")
-                    || lower.contains("buried_treasure")) return 80;
-            return 96;
+            return PlayerState.fallbackY(level.dimension().location().toString(), resourceId, isBiome);
         }
         return y;
     }

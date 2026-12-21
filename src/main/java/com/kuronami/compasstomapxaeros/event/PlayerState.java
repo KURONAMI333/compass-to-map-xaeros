@@ -61,9 +61,9 @@ final class PlayerState {
     private int primingTicksLeft = PRIMING_TICKS;
 
     /**
-     * Structure Compass の保存位置 (pos|dim) → 最初に見た構造物 ID。
+     * Structure Compass の保存位置 (dim|x|z) → 最初に見た構造物 ID。
      * 対象を変えると target は変わるが古い found 情報が残るため、同じ位置で別 ID が現れたら
-     * 登録しない（§6.3）。上限は {@link #MAX_SEEN} 件。
+     * 登録しない（§6.3）。SC の保存 Y は常に 0 のため key に含めない。上限は {@link #MAX_SEEN} 件。
      */
     private final Map<String, String> infoOwner = new java.util.LinkedHashMap<>();
 
@@ -83,6 +83,34 @@ final class PlayerState {
             return true;
         }
         return owner.equals(structureId);
+    }
+
+    /**
+     * Structure Compass の発見を今すぐ登録してよいかを一括判定する純関数。
+     * クールダウン（検索成功直後 100 tick）と priming を先に確認し、次元不一致時は
+     * {@code seen} を消費せずに弾く。
+     */
+    synchronized boolean shouldRegisterStructureCompass(
+            String dimensionId, String structureId, int x, int z,
+            boolean priming, boolean onCooldown, boolean dimMatches) {
+        if (priming || !onCooldown) return false;
+        if (!acceptStructureCompass(dimensionId + "|" + x + "|" + z, structureId)) return false;
+        if (!dimMatches) return false;
+        return shouldRegister(DedupeKeys.structureCompass(dimensionId, structureId, x, z), x, z, false);
+    }
+
+    /** チャンク未ロード時の安全な Y 推定フォールバック（純関数）。 */
+    static int fallbackY(String dimensionId, String resourceId, boolean isBiome) {
+        if ("minecraft:the_end".equals(dimensionId)) return 64;
+        if ("minecraft:the_nether".equals(dimensionId)) return 96;
+        if (isBiome) return 96;
+        String lower = resourceId == null ? "" : resourceId.toLowerCase();
+        if (lower.contains("mineshaft") || lower.contains("dungeon")
+                || lower.contains("stronghold") || lower.contains("ancient_city")
+                || lower.contains("trial_chambers")) return 40;
+        if (lower.contains("ocean_monument") || lower.contains("shipwreck")
+                || lower.contains("buried_treasure")) return 80;
+        return 96;
     }
 
     /** @return この走査が priming 窓の中か。窓は走査1回につき1 tick ぶん消費する。 */

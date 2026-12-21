@@ -90,13 +90,7 @@ public final class CompassWatcher {
         }
 
         if (!scApiBroken && Config.ENABLE_STRUCTURE_COMPASS.get() && ModList.get().isLoaded("structurecompass")) {
-            try {
-                SCInner.tickCheck(player, serverLevel, state, priming);
-            } catch (LinkageError | RuntimeException t) {
-                scApiBroken = true;
-                CompassToMapXaeros.LOGGER.warn(
-                        "Structure Compass API mismatch or class missing. Structure Compass detection disabled until restart.", t);
-            }
+            scanStructureCompass(player, serverLevel, state, priming);
         }
     }
 
@@ -202,62 +196,88 @@ public final class CompassWatcher {
     }
 
     // ─────────────────────────────────────────────────────────────
-    // Structure Compass (NBT-based)
+    // Structure Compass (NBT-based) - API 読み出しのみ Inner class で isolation
     // ─────────────────────────────────────────────────────────────
+    private record ScReading(String structureId, int x, int z, ResourceLocation dimRl) {}
+
+    private static void scanStructureCompass(ServerPlayer player, ServerLevel serverLevel,
+                                             PlayerState state, boolean priming) {
+        Inventory inv = player.getInventory();
+        for (int i = 0; i < inv.items.size(); i++) {
+            checkStructureCompassStack(inv.items.get(i), player, serverLevel, state, priming);
+            if (scApiBroken) return;
+        }
+        checkStructureCompassStack(inv.offhand.get(0), player, serverLevel, state, priming);
+    }
+
+    private static void checkStructureCompassStack(ItemStack stack, ServerPlayer player, ServerLevel serverLevel,
+                                                   PlayerState state, boolean priming) {
+        if (stack.isEmpty()) return;
+        ScReading reading;
+        try {
+            reading = SCInner.readFound(stack);
+        } catch (LinkageError | RuntimeException t) {
+            scApiBroken = true;
+            CompassToMapXaeros.LOGGER.warn(
+                    "Structure Compass API mismatch or class missing. Structure Compass detection disabled until restart.", t);
+            return;
+        }
+        if (reading == null) return;
+
+        String dimId = reading.dimRl().toString();
+        boolean onCooldown = player.getCooldowns().isOnCooldown(stack.getItem());
+        if (!priming && !onCooldown) {
+            CompassToMapXaeros.LOGGER.debug(
+                    "Ignoring Structure Compass info for {} at ({}, {}) in {} for {} (not on locate cooldown)",
+                    player.getName().getString(), reading.x(), reading.z(), dimId, reading.structureId());
+            return;
+        }
+        boolean dimMatches = reading.dimRl().equals(serverLevel.dimension().location());
+        if (!state.shouldRegisterStructureCompass(
+                dimId, reading.structureId(), reading.x(), reading.z(), priming, onCooldown, dimMatches)) {
+            return;
+        }
+
+        // SC の保存座標は getLocatePos 由来で Y=0 固定。現在次元のレベルで安全な Y を推定する。
+        int y = estimateY(serverLevel, reading.x(), reading.z(), reading.structureId(), /*isBiome=*/false);
+        BlockPos resolvedPos = new BlockPos(reading.x(), y, reading.z());
+
+        String prettyName = CompassNames.prettify(reading.structureId());
+        ServerDispatch.send(player, prettyName, resolvedPos, /*isBiome=*/false);
+
+        if (Config.NOTIFY_ON_FOUND.get()) {
+            sendChatNotification(player, "message.compasstomapxaeros.structure_found",
+                    prettyName, resolvedPos.getX(), resolvedPos.getY(), resolvedPos.getZ());
+        }
+
+        CompassToMapXaeros.LOGGER.info("Structure Compass found by {}: {} @ ({}, ~{}, {}) [{}]",
+                player.getName().getString(), reading.structureId(),
+                resolvedPos.getX(), resolvedPos.getY(), resolvedPos.getZ(), dimId);
+    }
+
     private static final class SCInner {
         private static final String KEY_FOUND = "structurecompass:structureFound";
         private static final String KEY_POSITION = "structurecompass:structurePosition";
         private static final String KEY_DIMENSION = "structurecompass:structureDimension";
         private static final String KEY_NAME = "structurecompass:structureName";
 
-        static void tickCheck(ServerPlayer player, ServerLevel serverLevel,
-                              PlayerState state, boolean priming) {
-            Inventory inv = player.getInventory();
-            for (int i = 0; i < inv.items.size(); i++) {
-                ItemStack stack = inv.items.get(i);
-                if (isFound(stack)) processFound(stack, player, serverLevel, state, priming);
+        static ScReading readFound(ItemStack stack) {
+            if (!(stack.getItem() instanceof com.mrbysco.structurecompass.items.StructureCompassItem)) return null;
+            CompoundTag tag = stack.getTag();
+            if (tag == null
+                    || !tag.getBoolean(KEY_FOUND)
+                    || !tag.contains(KEY_POSITION, Tag.TAG_LONG)) {
+                return null;
             }
-            ItemStack off = inv.offhand.get(0);
-            if (isFound(off)) processFound(off, player, serverLevel, state, priming);
-        }
-
-        private static void processFound(ItemStack found, ServerPlayer player, ServerLevel serverLevel,
-                                         PlayerState state, boolean priming) {
-            CompoundTag tag = found.getTag();
-            if (tag == null) return;
             String structureId = tag.getString(KEY_NAME);
-            String dimId = tag.getString(KEY_DIMENSION);
-            if (structureId.isEmpty() || dimId.isEmpty()) return;
+            String dimStr = tag.getString(KEY_DIMENSION);
+            if (structureId.isEmpty() || dimStr.isEmpty()) return null;
 
-            // 現在次元と異なる保存結果は別次元へ誤爆登録しない
-            if (!dimId.equals(serverLevel.dimension().location().toString())) return;
+            ResourceLocation dimRl = ResourceLocation.tryParse(dimStr);
+            if (dimRl == null) return null;
 
             BlockPos pos = BlockPos.of(tag.getLong(KEY_POSITION));
-            String posDimKey = dimId + "|" + pos.getX() + "|" + pos.getY() + "|" + pos.getZ();
-            if (!state.acceptStructureCompass(posDimKey, structureId)) return;
-
-            String key = DedupeKeys.structureCompass(dimId, structureId, pos.getX(), pos.getZ());
-            if (!state.shouldRegister(key, pos.getX(), pos.getZ(), priming)) return;
-
-            String prettyName = CompassNames.prettify(structureId);
-            ServerDispatch.send(player, prettyName, pos, /*isBiome=*/false);
-
-            if (Config.NOTIFY_ON_FOUND.get()) {
-                sendChatNotification(player, "message.compasstomapxaeros.structure_found",
-                        prettyName, pos.getX(), pos.getY(), pos.getZ());
-            }
-
-            CompassToMapXaeros.LOGGER.info("Structure Compass found by {}: {} @ ({}, {}, {}) [{}]",
-                    player.getName().getString(), structureId, pos.getX(), pos.getY(), pos.getZ(), dimId);
-        }
-
-        private static boolean isFound(ItemStack stack) {
-            if (stack.isEmpty()) return false;
-            if (!(stack.getItem() instanceof com.mrbysco.structurecompass.items.StructureCompassItem)) return false;
-            CompoundTag tag = stack.getTag();
-            return tag != null
-                    && tag.getBoolean(KEY_FOUND)
-                    && tag.contains(KEY_POSITION, Tag.TAG_LONG);
+            return new ScReading(structureId, pos.getX(), pos.getZ(), dimRl);
         }
     }
 
@@ -267,16 +287,7 @@ public final class CompassWatcher {
     private static int estimateY(ServerLevel level, int x, int z, String resourceId, boolean isBiome) {
         int y = level.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, x, z);
         if (y <= level.getMinBuildHeight() + 1) {
-            String dim = level.dimension().location().toString();
-            if ("minecraft:the_end".equals(dim)) return 64;
-            if ("minecraft:the_nether".equals(dim)) return 96;
-            if (isBiome) return 96;
-            String lower = resourceId.toLowerCase();
-            if (lower.contains("mineshaft") || lower.contains("dungeon")
-                    || lower.contains("stronghold") || lower.contains("ancient_city")) return 40;
-            if (lower.contains("ocean_monument") || lower.contains("shipwreck")
-                    || lower.contains("buried_treasure")) return 80;
-            return 96;
+            return PlayerState.fallbackY(level.dimension().location().toString(), resourceId, isBiome);
         }
         return y;
     }

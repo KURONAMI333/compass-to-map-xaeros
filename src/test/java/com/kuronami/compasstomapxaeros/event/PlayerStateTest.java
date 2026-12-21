@@ -141,14 +141,37 @@ class PlayerStateTest {
     }
 
     @Test
-    @DisplayName("Structure Compass は同一位置で最初に見た ID のみ受理し target 変更時の旧 found 情報を弾く")
-    void structureCompassInfoOwnerGuardsStaleInfo() {
+    @DisplayName("Structure Compass: クールダウン必須・次元ガード非汚染・priming非汚染・クールダウン中target変更拒否")
+    void structureCompassGuardsCooldownDimensionAndTargetSwitch() {
         PlayerState s = new PlayerState();
-        String posDim = "minecraft:overworld|100|64|-200";
-        assertTrue(s.acceptStructureCompass(posDim, "minecraft:village_plains"));
-        assertTrue(s.acceptStructureCompass(posDim, "minecraft:village_plains"));
-        assertFalse(s.acceptStructureCompass(posDim, "minecraft:fortress"));
+        // priming 中やクールダウン無し（別次元ログイン持ち越し含む）は拒否し infoOwner/seen を汚さない
+        assertFalse(s.shouldRegisterStructureCompass(
+                "minecraft:overworld", "minecraft:stronghold", 100, -200, true, false, false));
+        assertFalse(s.shouldRegisterStructureCompass(
+                "minecraft:overworld", "minecraft:stronghold", 100, -200, false, false, true));
+
+        // 次元不一致でも seen を消費しない（一致次元へ移ればクールダウン中なら登録可能）
+        assertFalse(s.shouldRegisterStructureCompass(
+                "minecraft:overworld", "minecraft:village_plains", 100, -200, false, true, false));
+        assertTrue(s.shouldRegisterStructureCompass(
+                "minecraft:overworld", "minecraft:village_plains", 100, -200, false, true, true));
+        // 重複は拒否
+        assertFalse(s.shouldRegisterStructureCompass(
+                "minecraft:overworld", "minecraft:village_plains", 100, -200, false, true, true));
+        // クールダウン中に target だけ書き換えても旧座標で偽ピンは立たない
+        assertFalse(s.shouldRegisterStructureCompass(
+                "minecraft:overworld", "minecraft:fortress", 100, -200, false, true, true));
         // 別位置なら受理
-        assertTrue(s.acceptStructureCompass("minecraft:overworld|300|64|-400", "minecraft:fortress"));
+        assertTrue(s.shouldRegisterStructureCompass(
+                "minecraft:overworld", "minecraft:fortress", 300, -400, false, true, true));
+    }
+
+    @Test
+    @DisplayName("fallbackY はどの次元・構造物でも Y=0 を返さない")
+    void fallbackYNeverReturnsZero() {
+        assertTrue(PlayerState.fallbackY("minecraft:overworld", "minecraft:village_plains", false) > 0);
+        assertTrue(PlayerState.fallbackY("minecraft:overworld", "minecraft:stronghold", false) > 0);
+        assertTrue(PlayerState.fallbackY("minecraft:the_nether", "minecraft:fortress", false) > 0);
+        assertTrue(PlayerState.fallbackY("minecraft:the_end", "minecraft:end_city", false) > 0);
     }
 }

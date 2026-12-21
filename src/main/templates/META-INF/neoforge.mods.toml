@@ -12,7 +12,7 @@ authors="KURONAMI"
 displayURL="https://www.curseforge.com/minecraft/mc-mods/compass-to-map-xaeros"
 issueTrackerURL="https://www.curseforge.com/minecraft/mc-mods/compass-to-map-xaeros/comments"
 description='''
-Auto-register found structures (Explorer's Compass) and/or biomes (Nature's Compass) as permanent Xaero's Minimap waypoints. No prompt, no edit screen — the waypoint just appears the instant you find it. Requires this mod on both client and server (Xaero's Minimap itself is client-side only as usual).
+Auto-register found structures (Explorer's Compass / Structure Compass) and/or biomes (Nature's Compass) as permanent Xaero's Minimap waypoints. No prompt, no edit screen — the waypoint just appears the instant you find it. Requires this mod on both client and server (Xaero's Minimap itself is client-side only as usual).
 '''
 
 # ─────────────────────────────────────────────────

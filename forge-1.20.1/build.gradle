@@ -74,6 +74,14 @@ dependencies {
     runtimeOnly fg.deobf("maven.modrinth:structure-compass:${structure_compass_version}")
     runtimeOnly fg.deobf("maven.modrinth:xaeros-minimap:${xaeros_minimap_version}")
     runtimeOnly fg.deobf("maven.modrinth:xaeros-world-map:${xaeros_worldmap_version}")
+
+    testImplementation platform('org.junit:junit-bom:5.10.2')
+    testImplementation 'org.junit.jupiter:junit-jupiter'
+    testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
+}
+
+tasks.named('test', Test) {
+    useJUnitPlatform()
 }
 
 tasks.named('processResources', ProcessResources).configure {
