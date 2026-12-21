@@ -42,4 +42,11 @@ ${mod_description}
     ordering="AFTER"
     side="BOTH"
 
+[[dependencies.${mod_id}]]
+    modId="structurecompass"
+    mandatory=false
+    versionRange="[0,)"
+    ordering="AFTER"
+    side="BOTH"
+
 # Xaero's Minimap / World Map: 依存宣言不要 (Reflection で internal API を直叩き)

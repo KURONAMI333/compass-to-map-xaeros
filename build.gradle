@@ -92,12 +92,16 @@ dependencies {
     // Nature's Compass: 任意依存 (バイオーム DataComponent 監視のホスト)
     compileOnly "maven.modrinth:natures-compass:${nc_version}"
 
+    // Structure Compass: 任意依存 (構造物 DataComponent 監視のホスト)
+    compileOnly "maven.modrinth:structure-compass:${structure_compass_version}"
+
     // Xaero's Minimap / World Map は API 不要 (player.sendSystemMessage で xaero-waypoint:
     // チャット書式を送信するだけ・クライアント側 Xaero がそれを検出して waypoint プロンプト)
 
     // ─── Dev-only (runClient テスト用、公開 jar には含まれない) ─────
     localRuntime "maven.modrinth:explorers-compass:${ec_version}"
     localRuntime "maven.modrinth:natures-compass:${nc_version}"
+    localRuntime "maven.modrinth:structure-compass:${structure_compass_version}"
     // Xaero's: 実機検証用。本 MOD は Xaero に何の参照も持たないので compileOnly すら不要、
     // runClient 時に Xaero's クライアントが xaero-waypoint: 行を拾うのを確認するためだけに同梱。
     localRuntime "maven.modrinth:xaeros-minimap:${xaeros_minimap_version}"

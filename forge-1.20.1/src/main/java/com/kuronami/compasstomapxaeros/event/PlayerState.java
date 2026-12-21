@@ -60,6 +60,27 @@ final class PlayerState {
 
     private int primingTicksLeft = PRIMING_TICKS;
 
+    /**
+     * Structure Compass の保存位置 (pos|dim) → 最初に見た構造物 ID。
+     * 対象を変えても古い found 情報が残るため、同じ位置で別 ID が現れたら登録しない（§6.3）。
+     */
+    private final Map<String, String> infoOwner = new java.util.LinkedHashMap<>();
+
+    /** Structure Compass の found 情報がこの位置で初めて見た ID と一致するか。 */
+    synchronized boolean acceptStructureCompass(String posDimKey, String structureId) {
+        String owner = infoOwner.get(posDimKey);
+        if (owner == null) {
+            infoOwner.put(posDimKey, structureId);
+            if (infoOwner.size() > MAX_SEEN) {
+                Iterator<String> it = infoOwner.keySet().iterator();
+                it.next();
+                it.remove();
+            }
+            return true;
+        }
+        return owner.equals(structureId);
+    }
+
     /** @return この走査が priming 窓の中か。窓は走査1回につき1 tick ぶん消費する。 */
     synchronized boolean consumePrimingTick() {
         if (primingTicksLeft <= 0) return false;

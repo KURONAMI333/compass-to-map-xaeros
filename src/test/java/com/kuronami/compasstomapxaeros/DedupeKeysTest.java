@@ -51,4 +51,16 @@ class DedupeKeysTest {
         assertNotEquals(DedupeKeys.biome("minecraft:desert"),
                 DedupeKeys.structure("minecraft:desert", 0, 0));
     }
+
+    @Test
+    @DisplayName("Structure Compass の key は次元・座標・接頭辞を区別する")
+    void structureCompassIncludesDimensionAndCoords() {
+        String ow = DedupeKeys.structureCompass("minecraft:overworld", "minecraft:village_plains", 100, -200);
+        String nether = DedupeKeys.structureCompass("minecraft:the_nether", "minecraft:village_plains", 100, -200);
+        String shifted = DedupeKeys.structureCompass("minecraft:overworld", "minecraft:village_plains", 100, -201);
+        assertEquals("sc|minecraft:overworld|minecraft:village_plains|100|-200", ow);
+        assertNotEquals(ow, nether);
+        assertNotEquals(ow, shifted);
+        assertNotEquals(ow, DedupeKeys.structure("minecraft:village_plains", 100, -200));
+    }
 }

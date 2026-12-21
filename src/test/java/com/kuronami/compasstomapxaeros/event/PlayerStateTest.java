@@ -139,4 +139,16 @@ class PlayerStateTest {
         assertFalse(s.shouldRegister(oldKey, 100, 200, false));
         assertTrue(s.shouldRegister(newKey, 800, 900, false));
     }
+
+    @Test
+    @DisplayName("Structure Compass は同一位置で最初に見た ID のみ受理し target 変更時の旧 found 情報を弾く")
+    void structureCompassInfoOwnerGuardsStaleInfo() {
+        PlayerState s = new PlayerState();
+        String posDim = "minecraft:overworld|100|64|-200";
+        assertTrue(s.acceptStructureCompass(posDim, "minecraft:village_plains"));
+        assertTrue(s.acceptStructureCompass(posDim, "minecraft:village_plains"));
+        assertFalse(s.acceptStructureCompass(posDim, "minecraft:fortress"));
+        // 別位置なら受理
+        assertTrue(s.acceptStructureCompass("minecraft:overworld|300|64|-400", "minecraft:fortress"));
+    }
 }

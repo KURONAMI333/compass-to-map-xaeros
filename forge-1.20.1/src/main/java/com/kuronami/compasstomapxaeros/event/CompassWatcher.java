@@ -10,6 +10,8 @@ import com.kuronami.compasstomapxaeros.util.CompassNames;
 
 import net.minecraft.ChatFormatting;
 import net.minecraft.core.BlockPos;
+import net.minecraft.nbt.CompoundTag;
+import net.minecraft.nbt.Tag;
 import net.minecraft.network.chat.ClickEvent;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.HoverEvent;
@@ -42,6 +44,7 @@ public final class CompassWatcher {
 
     private static volatile boolean ecApiBroken = false;
     private static volatile boolean ncApiBroken = false;
+    private static volatile boolean scApiBroken = false;
 
     private CompassWatcher() {}
 
@@ -83,6 +86,16 @@ public final class CompassWatcher {
                 ncApiBroken = true;
                 CompassToMapXaeros.LOGGER.warn(
                         "Nature's Compass API mismatch or class missing. Biome detection disabled until restart.", t);
+            }
+        }
+
+        if (!scApiBroken && Config.ENABLE_STRUCTURE_COMPASS.get() && ModList.get().isLoaded("structurecompass")) {
+            try {
+                SCInner.tickCheck(player, serverLevel, state, priming);
+            } catch (LinkageError | RuntimeException t) {
+                scApiBroken = true;
+                CompassToMapXaeros.LOGGER.warn(
+                        "Structure Compass API mismatch or class missing. Structure Compass detection disabled until restart.", t);
             }
         }
     }
@@ -185,6 +198,66 @@ public final class CompassWatcher {
             com.chaosthedude.naturescompass.util.CompassState state =
                     com.chaosthedude.naturescompass.NaturesCompass.naturesCompass.getState(stack);
             return state == com.chaosthedude.naturescompass.util.CompassState.FOUND;
+        }
+    }
+
+    // ─────────────────────────────────────────────────────────────
+    // Structure Compass (NBT-based)
+    // ─────────────────────────────────────────────────────────────
+    private static final class SCInner {
+        private static final String KEY_FOUND = "structurecompass:structureFound";
+        private static final String KEY_POSITION = "structurecompass:structurePosition";
+        private static final String KEY_DIMENSION = "structurecompass:structureDimension";
+        private static final String KEY_NAME = "structurecompass:structureName";
+
+        static void tickCheck(ServerPlayer player, ServerLevel serverLevel,
+                              PlayerState state, boolean priming) {
+            Inventory inv = player.getInventory();
+            for (int i = 0; i < inv.items.size(); i++) {
+                ItemStack stack = inv.items.get(i);
+                if (isFound(stack)) processFound(stack, player, serverLevel, state, priming);
+            }
+            ItemStack off = inv.offhand.get(0);
+            if (isFound(off)) processFound(off, player, serverLevel, state, priming);
+        }
+
+        private static void processFound(ItemStack found, ServerPlayer player, ServerLevel serverLevel,
+                                         PlayerState state, boolean priming) {
+            CompoundTag tag = found.getTag();
+            if (tag == null) return;
+            String structureId = tag.getString(KEY_NAME);
+            String dimId = tag.getString(KEY_DIMENSION);
+            if (structureId.isEmpty() || dimId.isEmpty()) return;
+
+            // 現在次元と異なる保存結果は別次元へ誤爆登録しない
+            if (!dimId.equals(serverLevel.dimension().location().toString())) return;
+
+            BlockPos pos = BlockPos.of(tag.getLong(KEY_POSITION));
+            String posDimKey = dimId + "|" + pos.getX() + "|" + pos.getY() + "|" + pos.getZ();
+            if (!state.acceptStructureCompass(posDimKey, structureId)) return;
+
+            String key = DedupeKeys.structureCompass(dimId, structureId, pos.getX(), pos.getZ());
+            if (!state.shouldRegister(key, pos.getX(), pos.getZ(), priming)) return;
+
+            String prettyName = CompassNames.prettify(structureId);
+            ServerDispatch.send(player, prettyName, pos, /*isBiome=*/false);
+
+            if (Config.NOTIFY_ON_FOUND.get()) {
+                sendChatNotification(player, "message.compasstomapxaeros.structure_found",
+                        prettyName, pos.getX(), pos.getY(), pos.getZ());
+            }
+
+            CompassToMapXaeros.LOGGER.info("Structure Compass found by {}: {} @ ({}, {}, {}) [{}]",
+                    player.getName().getString(), structureId, pos.getX(), pos.getY(), pos.getZ(), dimId);
+        }
+
+        private static boolean isFound(ItemStack stack) {
+            if (stack.isEmpty()) return false;
+            if (!(stack.getItem() instanceof com.mrbysco.structurecompass.items.StructureCompassItem)) return false;
+            CompoundTag tag = stack.getTag();
+            return tag != null
+                    && tag.getBoolean(KEY_FOUND)
+                    && tag.contains(KEY_POSITION, Tag.TAG_LONG);
         }
     }
 

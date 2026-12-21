@@ -64,12 +64,14 @@ dependencies {
     // Production (compileOnly: jar に含めない)
     compileOnly fg.deobf("maven.modrinth:explorers-compass:${ec_version}")
     compileOnly fg.deobf("maven.modrinth:natures-compass:${nc_version}")
+    compileOnly fg.deobf("maven.modrinth:structure-compass:${structure_compass_version}")
 
     // Xaero's Minimap / World Map は API 不要 (Reflection で internal API 直叩き)
 
     // Dev-only (runClient テスト用)
     runtimeOnly fg.deobf("maven.modrinth:explorers-compass:${ec_version}")
     runtimeOnly fg.deobf("maven.modrinth:natures-compass:${nc_version}")
+    runtimeOnly fg.deobf("maven.modrinth:structure-compass:${structure_compass_version}")
     runtimeOnly fg.deobf("maven.modrinth:xaeros-minimap:${xaeros_minimap_version}")
     runtimeOnly fg.deobf("maven.modrinth:xaeros-world-map:${xaeros_worldmap_version}")
 }
