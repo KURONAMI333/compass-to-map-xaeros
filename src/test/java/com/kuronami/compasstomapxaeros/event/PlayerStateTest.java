@@ -141,26 +141,31 @@ class PlayerStateTest {
     }
 
     @Test
-    @DisplayName("Structure Compass: クールダウン必須・次元ガード非汚染・priming非汚染・クールダウン中target変更拒否")
+    @DisplayName("Structure Compass: クールダウン必須・未検証sentinel（2本目共有CD対策）・ログ間引き・次元ガード非汚染・クールダウン中target変更拒否")
     void structureCompassGuardsCooldownDimensionAndTargetSwitch() {
         PlayerState s = new PlayerState();
-        // priming 中やクールダウン無し（別次元ログイン持ち越し含む）は拒否し infoOwner/seen を汚さない
+        // priming 中やクールダウン無しで観測した古い位置 (100, -200) は未検証 sentinel として記録
         assertFalse(s.shouldRegisterStructureCompass(
                 "minecraft:overworld", "minecraft:stronghold", 100, -200, true, false, false));
         assertFalse(s.shouldRegisterStructureCompass(
                 "minecraft:overworld", "minecraft:stronghold", 100, -200, false, false, true));
-
-        // 次元不一致でも seen を消費しない（一致次元へ移ればクールダウン中なら登録可能）
+        // 2本目のコンパス検索で共有クールダウンが立っても、古い位置は偽ピンにさせない
         assertFalse(s.shouldRegisterStructureCompass(
-                "minecraft:overworld", "minecraft:village_plains", 100, -200, false, true, false));
+                "minecraft:overworld", "minecraft:stronghold", 100, -200, false, true, true));
+        assertTrue(s.shouldLogNoCooldown("minecraft:overworld", 100, -200));
+        assertFalse(s.shouldLogNoCooldown("minecraft:overworld", 100, -200));
+
+        // 未観測の新位置で次元不一致なら seen を消費しない（一致次元へ移ればクールダウン中なら登録可能）
+        assertFalse(s.shouldRegisterStructureCompass(
+                "minecraft:overworld", "minecraft:village_plains", 200, -300, false, true, false));
         assertTrue(s.shouldRegisterStructureCompass(
-                "minecraft:overworld", "minecraft:village_plains", 100, -200, false, true, true));
+                "minecraft:overworld", "minecraft:village_plains", 200, -300, false, true, true));
         // 重複は拒否
         assertFalse(s.shouldRegisterStructureCompass(
-                "minecraft:overworld", "minecraft:village_plains", 100, -200, false, true, true));
+                "minecraft:overworld", "minecraft:village_plains", 200, -300, false, true, true));
         // クールダウン中に target だけ書き換えても旧座標で偽ピンは立たない
         assertFalse(s.shouldRegisterStructureCompass(
-                "minecraft:overworld", "minecraft:fortress", 100, -200, false, true, true));
+                "minecraft:overworld", "minecraft:fortress", 200, -300, false, true, true));
         // 別位置なら受理
         assertTrue(s.shouldRegisterStructureCompass(
                 "minecraft:overworld", "minecraft:fortress", 300, -400, false, true, true));

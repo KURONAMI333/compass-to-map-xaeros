@@ -240,35 +240,38 @@ public final class CompassWatcher {
         }
         if (reading == null) return;
 
-        String dimId = reading.dimension().location().toString();
-        boolean onCooldown = player.getCooldowns().isOnCooldown(stack.getItem());
-        if (!priming && !onCooldown) {
-            CompassToMapXaeros.LOGGER.debug(
-                    "Ignoring Structure Compass info for {} at ({}, {}) in {} for {} (not on locate cooldown)",
-                    player.getName().getString(), reading.x(), reading.z(), dimId, reading.structureId());
-            return;
+        try {
+            String dimId = reading.dimension().location().toString();
+            boolean onCooldown = player.getCooldowns().isOnCooldown(stack.getItem());
+            boolean dimMatches = reading.dimension().equals(serverLevel.dimension());
+            if (!state.shouldRegisterStructureCompass(
+                    dimId, reading.structureId(), reading.x(), reading.z(), priming, onCooldown, dimMatches)) {
+                if (!priming && !onCooldown && state.shouldLogNoCooldown(dimId, reading.x(), reading.z())) {
+                    CompassToMapXaeros.LOGGER.debug(
+                            "Ignoring Structure Compass info for {} at ({}, {}) in {} for {} (not on locate cooldown)",
+                            player.getName().getString(), reading.x(), reading.z(), dimId, reading.structureId());
+                }
+                return;
+            }
+
+            // SC の保存座標は getLocatePos 由来で Y=0 固定。現在次元のレベルで安全な Y を推定する。
+            int y = estimateY(serverLevel, reading.x(), reading.z(), reading.structureId(), /*isBiome=*/false);
+            BlockPos resolvedPos = new BlockPos(reading.x(), y, reading.z());
+
+            String prettyName = CompassNames.prettify(reading.structureId());
+            ServerDispatch.send(player, prettyName, resolvedPos, /*isBiome=*/false);
+
+            if (Config.NOTIFY_ON_FOUND.get()) {
+                sendChatNotification(player, "message.compasstomapxaeros.structure_found",
+                        prettyName, resolvedPos.getX(), resolvedPos.getY(), resolvedPos.getZ());
+            }
+
+            CompassToMapXaeros.LOGGER.info("Structure Compass found by {}: {} @ ({}, ~{}, {}) [{}]",
+                    player.getName().getString(), reading.structureId(),
+                    resolvedPos.getX(), resolvedPos.getY(), resolvedPos.getZ(), dimId);
+        } catch (RuntimeException t) {
+            CompassToMapXaeros.LOGGER.warn("Structure Compass waypoint dispatch failed: {}", t.toString());
         }
-        boolean dimMatches = reading.dimension().equals(serverLevel.dimension());
-        if (!state.shouldRegisterStructureCompass(
-                dimId, reading.structureId(), reading.x(), reading.z(), priming, onCooldown, dimMatches)) {
-            return;
-        }
-
-        // SC の保存座標は getLocatePos 由来で Y=0 固定。現在次元のレベルで安全な Y を推定する。
-        int y = estimateY(serverLevel, reading.x(), reading.z(), reading.structureId(), /*isBiome=*/false);
-        BlockPos resolvedPos = new BlockPos(reading.x(), y, reading.z());
-
-        String prettyName = CompassNames.prettify(reading.structureId());
-        ServerDispatch.send(player, prettyName, resolvedPos, /*isBiome=*/false);
-
-        if (Config.NOTIFY_ON_FOUND.get()) {
-            sendChatNotification(player, "message.compasstomapxaeros.structure_found",
-                    prettyName, resolvedPos.getX(), resolvedPos.getY(), resolvedPos.getZ());
-        }
-
-        CompassToMapXaeros.LOGGER.info("Structure Compass found by {}: {} @ ({}, ~{}, {}) [{}]",
-                player.getName().getString(), reading.structureId(),
-                resolvedPos.getX(), resolvedPos.getY(), resolvedPos.getZ(), dimId);
     }
 
     /**
