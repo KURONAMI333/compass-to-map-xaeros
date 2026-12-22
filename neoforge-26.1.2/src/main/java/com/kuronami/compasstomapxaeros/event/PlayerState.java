@@ -60,6 +60,93 @@ final class PlayerState {
 
     private int primingTicksLeft = PRIMING_TICKS;
 
+    private static final String UNVERIFIED_OWNER = "<unverified>";
+
+    /**
+     * Structure Compass の保存位置 (dim|x|z) → クールダウン中に最初に見た構造物 ID、
+     * またはクールダウン外／priming 中に観測した未検証位置を示す {@link #UNVERIFIED_OWNER}。
+     * 対象を変えると target は変わるが古い found 情報が残るため、同じ位置で別 ID が現れたら
+     * 登録しない（§6.3）。SC の保存 Y は常に 0 のため key に含めない。上限は {@link #MAX_SEEN} 件。
+     */
+    private final Map<String, String> infoOwner = new java.util.LinkedHashMap<>();
+
+    /** クールダウン無しで無視した位置の debug ログを 1 回に間引くための集合（上限 {@link #MAX_SEEN}）。 */
+    private final Set<String> loggedNoCooldown = new LinkedHashSet<>();
+
+    /**
+     * Structure Compass の found 情報がこの位置で初めて見た ID と一致するか。
+     * 不一致なら古い found 情報の巻き添えなので登録してはいけない。
+     */
+    synchronized boolean acceptStructureCompass(String posDimKey, String structureId) {
+        String owner = infoOwner.get(posDimKey);
+        if (owner == null) {
+            infoOwner.put(posDimKey, structureId);
+            if (infoOwner.size() > MAX_SEEN) {
+                Iterator<String> it = infoOwner.keySet().iterator();
+                it.next();
+                it.remove();
+            }
+            return true;
+        }
+        return owner.equals(structureId);
+    }
+
+    /**
+     * Structure Compass の発見を今すぐ登録してよいかを一括判定する純関数。
+     * Structure Compass は検索実行時（成功・失敗共通）にアイテムクールダウン（100 tick）を付与し、
+     * 失敗時は {@code STRUCTURE_INFO} を消去する。{@code priming || !onCooldown} の位置は
+     * {@link #UNVERIFIED_OWNER} として記録し、2本目検索による共有クールダウン経由の偽ピンを防ぎ、
+     * 次元不一致時は {@code seen} を消費せずに弾く。
+     */
+    synchronized boolean shouldRegisterStructureCompass(
+            String dimensionId, String structureId, int x, int z,
+            boolean priming, boolean onCooldown, boolean dimMatches) {
+        if (priming || !onCooldown) {
+            markUnverifiedStructureInfo(dimensionId + "|" + x + "|" + z);
+            return false;
+        }
+        if (!acceptStructureCompass(dimensionId + "|" + x + "|" + z, structureId)) return false;
+        if (!dimMatches) return false;
+        return shouldRegister(DedupeKeys.structureCompass(dimensionId, structureId, x, z), x, z, false);
+    }
+
+    private void markUnverifiedStructureInfo(String posDimKey) {
+        if (!infoOwner.containsKey(posDimKey)) {
+            infoOwner.put(posDimKey, UNVERIFIED_OWNER);
+            if (infoOwner.size() > MAX_SEEN) {
+                Iterator<String> it = infoOwner.keySet().iterator();
+                it.next();
+                it.remove();
+            }
+        }
+    }
+
+    /** クールダウン無し時の debug ログを同一位置につき 1 回だけ出すための判定。 */
+    synchronized boolean shouldLogNoCooldown(String dimensionId, int x, int z) {
+        String posKey = dimensionId + "|" + x + "|" + z;
+        if (!loggedNoCooldown.add(posKey)) return false;
+        if (loggedNoCooldown.size() > MAX_SEEN) {
+            Iterator<String> it = loggedNoCooldown.iterator();
+            it.next();
+            it.remove();
+        }
+        return true;
+    }
+
+    /** チャンク未ロード時の安全な Y 推定フォールバック（純関数）。 */
+    static int fallbackY(String dimensionId, String resourceId, boolean isBiome) {
+        if ("minecraft:the_end".equals(dimensionId)) return 64;
+        if ("minecraft:the_nether".equals(dimensionId)) return 96;
+        if (isBiome) return 96;
+        String lower = resourceId == null ? "" : resourceId.toLowerCase();
+        if (lower.contains("mineshaft") || lower.contains("dungeon")
+                || lower.contains("stronghold") || lower.contains("ancient_city")
+                || lower.contains("trial_chambers")) return 40;
+        if (lower.contains("ocean_monument") || lower.contains("shipwreck")
+                || lower.contains("buried_treasure")) return 80;
+        return 96;
+    }
+
     /** @return この走査が priming 窓の中か。窓は走査1回につき1 tick ぶん消費する。 */
     synchronized boolean consumePrimingTick() {
         if (primingTicksLeft <= 0) return false;

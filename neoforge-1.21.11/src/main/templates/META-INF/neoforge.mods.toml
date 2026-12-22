@@ -53,5 +53,13 @@ Auto-register found structures (Explorer's Compass) and/or biomes (Nature's Comp
     ordering="AFTER"
     side="BOTH"
 
+# Structure Compass: 構造物検出のホスト (任意)
+[[dependencies.${mod_id}]]
+    modId="structurecompass"
+    type="optional"
+    versionRange="[0,)"
+    ordering="AFTER"
+    side="BOTH"
+
 # Xaero's Minimap / World Map: 依存宣言不要 (Reflection で internal API を直叩き。
 # Xaero 不在 / API 不一致なら silent fail で何もしない・crash しない。)

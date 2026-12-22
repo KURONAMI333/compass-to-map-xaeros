@@ -47,4 +47,14 @@ public final class DedupeKeys {
     public static String biome(String biomeId) {
         return "b|" + biomeId;
     }
+
+    /**
+     * 構造物（Structure Compass）の key。次元・構造物 ID・X/Z を含める。
+     *
+     * <p>Structure Compass は検索した次元を保存するので、同じ構造物 ID でも次元ごとに別の
+     * 発見として扱う。次元を含めないと、ネザーの 1/8 座標で別次元の同 x/z・同 ID が衝突する。
+     */
+    public static String structureCompass(String dimensionId, String structureId, int x, int z) {
+        return "sc|" + dimensionId + "|" + structureId + "|" + x + "|" + z;
+    }
 }
